@@ -54,9 +54,13 @@ func (s *PlaywrightSubmitter) Submit(ctx context.Context, batch SubmissionBatch)
 		}
 	}()
 
-	browser, err := pw.Chromium.Launch(playwright.BrowserTypeLaunchOptions{
+	launchOptions := playwright.BrowserTypeLaunchOptions{
 		Headless: playwright.Bool(batch.Headless),
-	})
+	}
+	if p := os.Getenv("CHROMIUM_PATH"); p != "" {
+		launchOptions.ExecutablePath = playwright.String(p)
+	}
+	browser, err := pw.Chromium.Launch(launchOptions)
 	if err != nil {
 		log.Printf("Chromium launch failed (%v), attempting browser install...", err)
 		if installErr := playwright.Install(&playwright.RunOptions{
@@ -64,9 +68,7 @@ func (s *PlaywrightSubmitter) Submit(ctx context.Context, batch SubmissionBatch)
 		}); installErr != nil {
 			return nil, fmt.Errorf("failed to install chromium: %w (original error: %v)", installErr, err)
 		}
-		browser, err = pw.Chromium.Launch(playwright.BrowserTypeLaunchOptions{
-			Headless: playwright.Bool(batch.Headless),
-		})
+		browser, err = pw.Chromium.Launch(launchOptions)
 		if err != nil {
 			return nil, fmt.Errorf("failed to launch Chromium after install: %w", err)
 		}
@@ -252,42 +254,92 @@ func (s *PlaywrightSubmitter) Submit(ctx context.Context, batch SubmissionBatch)
 
 		// 2. Date
 		time.Sleep(800 * time.Millisecond)
-		tagInput := page.GetByPlaceholder("TT").Last()
-		monatInput := page.GetByPlaceholder("MM").Last()
-		jahrInput := page.GetByPlaceholder("JJJJ").Last()
 
-		if err := tagInput.WaitFor(playwright.LocatorWaitForOptions{Timeout: playwright.Float(10000)}); err != nil {
-			return failWithScreenshot(fmt.Sprintf("ticket_%d_date_input", ticketNum), fmt.Errorf("ticket %d: date inputs not found: %w", ticketNum, err))
+		dateBlock := page.Locator("[data-qa-focused='true'], [data-qa-block='true']:has-text('Besuchsdatum')").Last()
+		_ = dateBlock.WaitFor(playwright.LocatorWaitForOptions{
+			Timeout: playwright.Float(10000),
+			State:   playwright.WaitForSelectorStateVisible,
+		})
+
+		tagInput := dateBlock.Locator("input[data-qa*='date-day'], input[id*='date-day'], input[placeholder='TT']").First()
+		if count, _ := tagInput.Count(); count == 0 {
+			tagInput = page.Locator("input[data-qa*='date-day']:visible, input[id*='date-day']:visible, input[placeholder='TT']:visible").Last()
 		}
-		_ = tagInput.Click()
+		if count, _ := tagInput.Count(); count == 0 {
+			tagInput = page.GetByPlaceholder("TT").Last()
+		}
+
+		monatInput := dateBlock.Locator("input[data-qa*='date-month'], input[id*='date-month'], input[placeholder='MM']").First()
+		if count, _ := monatInput.Count(); count == 0 {
+			monatInput = page.Locator("input[data-qa*='date-month']:visible, input[id*='date-month']:visible, input[placeholder='MM']:visible").Last()
+		}
+		if count, _ := monatInput.Count(); count == 0 {
+			monatInput = page.GetByPlaceholder("MM").Last()
+		}
+
+		jahrInput := dateBlock.Locator("input[data-qa*='date-year'], input[id*='date-year'], input[placeholder='JJJJ']").First()
+		if count, _ := jahrInput.Count(); count == 0 {
+			jahrInput = page.Locator("input[data-qa*='date-year']:visible, input[id*='date-year']:visible, input[placeholder='JJJJ']:visible").Last()
+		}
+		if count, _ := jahrInput.Count(); count == 0 {
+			jahrInput = page.GetByPlaceholder("JJJJ").Last()
+		}
+
+		if err := tagInput.WaitFor(playwright.LocatorWaitForOptions{
+			Timeout: playwright.Float(10000),
+			State:   playwright.WaitForSelectorStateVisible,
+		}); err != nil {
+			// Fallback: locate inputs inside date block by position
+			tagInput = dateBlock.Locator("input").Nth(0)
+			monatInput = dateBlock.Locator("input").Nth(1)
+			jahrInput = dateBlock.Locator("input").Nth(2)
+			if waitErr := tagInput.WaitFor(playwright.LocatorWaitForOptions{Timeout: playwright.Float(5000)}); waitErr != nil {
+				return failWithScreenshot(fmt.Sprintf("ticket_%d_date_input", ticketNum), fmt.Errorf("ticket %d: date inputs not found: %w", ticketNum, err))
+			}
+		}
+
+		_ = tagInput.Click(playwright.LocatorClickOptions{Force: playwright.Bool(true)})
 		if err := tagInput.Fill(ticket.Day); err != nil {
-			return failWithScreenshot(fmt.Sprintf("ticket_%d_day_fill", ticketNum), fmt.Errorf("ticket %d: failed to fill day: %w", ticketNum, err))
+			if seqErr := tagInput.PressSequentially(ticket.Day, playwright.LocatorPressSequentiallyOptions{Delay: playwright.Float(30)}); seqErr != nil {
+				return failWithScreenshot(fmt.Sprintf("ticket_%d_day_fill", ticketNum), fmt.Errorf("ticket %d: failed to fill day: %w", ticketNum, err))
+			}
 		}
-		_ = monatInput.Click()
+		_ = monatInput.Click(playwright.LocatorClickOptions{Force: playwright.Bool(true)})
 		if err := monatInput.Fill(ticket.Month); err != nil {
-			return failWithScreenshot(fmt.Sprintf("ticket_%d_month_fill", ticketNum), fmt.Errorf("ticket %d: failed to fill month: %w", ticketNum, err))
+			if seqErr := monatInput.PressSequentially(ticket.Month, playwright.LocatorPressSequentiallyOptions{Delay: playwright.Float(30)}); seqErr != nil {
+				return failWithScreenshot(fmt.Sprintf("ticket_%d_month_fill", ticketNum), fmt.Errorf("ticket %d: failed to fill month: %w", ticketNum, err))
+			}
 		}
-		_ = jahrInput.Click()
+		_ = jahrInput.Click(playwright.LocatorClickOptions{Force: playwright.Bool(true)})
 		if err := jahrInput.Fill(ticket.Year); err != nil {
-			return failWithScreenshot(fmt.Sprintf("ticket_%d_year_fill", ticketNum), fmt.Errorf("ticket %d: failed to fill year: %w", ticketNum, err))
+			if seqErr := jahrInput.PressSequentially(ticket.Year, playwright.LocatorPressSequentiallyOptions{Delay: playwright.Float(30)}); seqErr != nil {
+				return failWithScreenshot(fmt.Sprintf("ticket_%d_year_fill", ticketNum), fmt.Errorf("ticket %d: failed to fill year: %w", ticketNum, err))
+			}
 		}
 		time.Sleep(300 * time.Millisecond)
-		okDateBtn := page.Locator("button:has-text('Ok'):visible, [data-qa*='ok-button']:visible").Last()
+		okDateBtn := dateBlock.Locator("button:has-text('Ok'), [data-qa*='ok-button']").First()
+		if count, _ := okDateBtn.Count(); count == 0 {
+			okDateBtn = page.Locator("button:has-text('Ok'):visible, [data-qa*='ok-button']:visible").Last()
+		}
 		if count, _ := okDateBtn.Count(); count > 0 {
-			_ = okDateBtn.Click(playwright.LocatorClickOptions{Force: playwright.Bool(true)})
+			_ = okDateBtn.Click(playwright.LocatorClickOptions{Force: playwright.Bool(true), Timeout: playwright.Float(2000)})
 		}
 		time.Sleep(200 * time.Millisecond)
 		_ = page.Keyboard().Press("Enter")
 
 		// 3. Ticket Einzelpreis
-		priceInput := page.GetByPlaceholder("Gib hier deine Antwort ein").Or(page.Locator("input[placeholder*='Antwort']:visible")).Last()
+		priceBlock := page.Locator("[data-qa-focused='true'], [data-qa-block='true']:has-text('Einzelpreis')").Last()
+		priceInput := priceBlock.Locator("input").First()
+		if count, _ := priceInput.Count(); count == 0 {
+			priceInput = page.GetByPlaceholder("Gib hier deine Antwort ein").Or(page.Locator("input[placeholder*='Antwort']:visible")).Last()
+		}
 		if err := priceInput.WaitFor(playwright.LocatorWaitForOptions{
 			Timeout: playwright.Float(15000),
 			State:   playwright.WaitForSelectorStateVisible,
 		}); err != nil {
 			// Retry advancing from Date if still on Date question
 			if count, _ := okDateBtn.Count(); count > 0 {
-				_ = okDateBtn.Click(playwright.LocatorClickOptions{Force: playwright.Bool(true)})
+				_ = okDateBtn.Click(playwright.LocatorClickOptions{Force: playwright.Bool(true), Timeout: playwright.Float(2000)})
 			}
 			_ = page.Keyboard().Press("Enter")
 			if waitErr := priceInput.WaitFor(playwright.LocatorWaitForOptions{
@@ -312,9 +364,12 @@ func (s *PlaywrightSubmitter) Submit(ctx context.Context, batch SubmissionBatch)
 		}
 
 		time.Sleep(400 * time.Millisecond)
-		okPriceBtn := page.Locator("button:has-text('Ok'):visible, [data-qa*='ok-button']:visible").Last()
+		okPriceBtn := priceBlock.Locator("button:has-text('Ok'), [data-qa*='ok-button']").First()
+		if count, _ := okPriceBtn.Count(); count == 0 {
+			okPriceBtn = page.Locator("button:has-text('Ok'):visible, [data-qa*='ok-button']:visible").Last()
+		}
 		if count, _ := okPriceBtn.Count(); count > 0 {
-			_ = okPriceBtn.Click(playwright.LocatorClickOptions{Force: playwright.Bool(true)})
+			_ = okPriceBtn.Click(playwright.LocatorClickOptions{Force: playwright.Bool(true), Timeout: playwright.Float(2000)})
 		}
 		time.Sleep(200 * time.Millisecond)
 		_ = page.Keyboard().Press("Enter")
