@@ -252,11 +252,32 @@ func (s *PlaywrightSubmitter) Submit(ctx context.Context, batch SubmissionBatch)
 
 		// 2. Date
 		time.Sleep(800 * time.Millisecond)
-		tagInput := page.GetByPlaceholder("TT").Last()
-		monatInput := page.GetByPlaceholder("MM").Last()
-		jahrInput := page.GetByPlaceholder("JJJJ").Last()
 
-		if err := tagInput.WaitFor(playwright.LocatorWaitForOptions{Timeout: playwright.Float(10000)}); err != nil {
+		dateBlock := page.Locator("[data-qa-block='true']:has-text('Besuchsdatum'), [data-qa-focused='true']:has-text('Besuchsdatum')").Last()
+		_ = dateBlock.WaitFor(playwright.LocatorWaitForOptions{
+			Timeout: playwright.Float(10000),
+			State:   playwright.WaitForSelectorStateVisible,
+		})
+
+		tagInput := dateBlock.Locator("input[data-qa*='-date-day'], input[id*='-date-day'], input[data-qa*='day']").First().
+			Or(page.Locator("input[data-qa*='-date-day']:visible, input[id*='-date-day']:visible")).
+			Or(page.GetByLabel("Tag")).
+			Or(page.GetByPlaceholder("TT")).Last()
+
+		monatInput := dateBlock.Locator("input[data-qa*='-date-month'], input[id*='-date-month'], input[data-qa*='month']").First().
+			Or(page.Locator("input[data-qa*='-date-month']:visible, input[id*='-date-month']:visible")).
+			Or(page.GetByLabel("Monat")).
+			Or(page.GetByPlaceholder("MM")).Last()
+
+		jahrInput := dateBlock.Locator("input[data-qa*='-date-year'], input[id*='-date-year'], input[data-qa*='year']").First().
+			Or(page.Locator("input[data-qa*='-date-year']:visible, input[id*='-date-year']:visible")).
+			Or(page.GetByLabel("Jahr")).
+			Or(page.GetByPlaceholder("JJJJ")).Last()
+
+		if err := tagInput.WaitFor(playwright.LocatorWaitForOptions{
+			Timeout: playwright.Float(10000),
+			State:   playwright.WaitForSelectorStateVisible,
+		}); err != nil {
 			return failWithScreenshot(fmt.Sprintf("ticket_%d_date_input", ticketNum), fmt.Errorf("ticket %d: date inputs not found: %w", ticketNum, err))
 		}
 		_ = tagInput.Click()
@@ -352,7 +373,7 @@ func (s *PlaywrightSubmitter) Submit(ctx context.Context, batch SubmissionBatch)
 
 		// 5. More tickets prompt? (Only relevant if not the 10th ticket)
 		if ticketNum < 10 {
-			hasMore := (i < len(batch.Tickets) - 1)
+			hasMore := (i < len(batch.Tickets)-1)
 			time.Sleep(1000 * time.Millisecond)
 
 			// Wait for the "more tickets" question block to become visible
