@@ -29,3 +29,8 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
+    # The Playwright image tag must equal the driver version bundled with
+    # github.com/playwright-community/playwright-go, otherwise the driver
+    # downloads its own Chromium at build time. Bump image and Go module together.
+    ignore:
+      - dependency-name: "mcr.microsoft.com/playwright"
