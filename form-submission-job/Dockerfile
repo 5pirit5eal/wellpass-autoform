@@ -14,7 +14,7 @@ RUN CGO_ENABLED=0 go build -o /app/bin/job ./cmd/job
 # so the browsers already present in the image are the ones the driver expects.
 # A mismatching tag makes the driver download a second Chromium on top of the
 # image's own, which is what pushed the Cloud Build over its timeout.
-FROM mcr.microsoft.com/playwright:v1.65.2-jammy
+FROM mcr.microsoft.com/playwright:v1.50.1-jammy
 
 WORKDIR /app
 

@@ -19,7 +19,8 @@ Development Tasks:
   build                 Build the Go job binary to bin/job
   test                  Run all unit and package tests
   format                Format Go source code (go fmt)
-  validate              Run linting and static analysis (go vet, golangci-lint)
+  validate              Run linting and static analysis (go vet, golangci-lint) and
+                        verify the Playwright image matches the playwright-go driver
   clean                 Remove build artifacts
   docker-build          Build local Docker image
   docker-build-and-run  Build and execute the job inside local Docker container
@@ -66,9 +67,31 @@ build() {
   echo "Build complete: bin/job"
 }
 
+check_playwright_image() {
+  echo "Checking Playwright image matches the Go driver..."
+  local module_dir image_version driver_version
+  go mod download github.com/playwright-community/playwright-go
+  module_dir="$(go list -m -f '{{.Dir}}' github.com/playwright-community/playwright-go)"
+  image_version="$(grep -oE '^FROM mcr\.microsoft\.com/playwright:v[0-9]+\.[0-9]+\.[0-9]+' Dockerfile | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')"
+  driver_version="$(grep -oE 'playwrightCliVersion = "[^"]+"' "${module_dir}/run.go" | cut -d'"' -f2)"
+  echo "  Dockerfile image:     ${image_version:-<not found>}"
+  echo "  playwright-go driver: ${driver_version:-<not found>}"
+  if [ -z "$image_version" ] || [ -z "$driver_version" ]; then
+    echo "Error: could not read the Playwright versions from Dockerfile and playwright-go." >&2
+    return 1
+  fi
+  if [ "$image_version" != "$driver_version" ]; then
+    echo "Error: the Playwright base image (${image_version}) must match the driver bundled with playwright-go (${driver_version})." >&2
+    echo "Bump the image tag and the go module together." >&2
+    return 1
+  fi
+  echo "Playwright image and driver versions match."
+}
+
 validate() {
   echo "Running go vet..."
   go vet ./...
+  check_playwright_image
   if command -v golangci-lint >/dev/null 2>&1; then
     echo "Running golangci-lint..."
     golangci-lint run --path-mode=abs
