@@ -186,12 +186,14 @@ deploy-job() {
   local bic="${BIC:-${WELLPASS_BIC:?BIC or WELLPASS_BIC is required}}"
   local dry_run="${DRY_RUN:-${SUBMISSION_DRY_RUN:-true}}"
   local job_sa="${SUBMISSION_JOB_SERVICE_ACCOUNT:-form-submission-job-sa@${project}.iam.gserviceaccount.com}"
+  local build_sa="${BUILD_SERVICE_ACCOUNT:-cloud-build-sa@${project}.iam.gserviceaccount.com}"
   local image_tag="${region}-docker.pkg.dev/${project}/${repo_name}/${job_name}:latest"
 
   echo "==> Building container image via Google Cloud Build in ${region}: ${image_tag}..."
   gcloud builds submit . \
     --project="${project}" \
     --region="${region}" \
+    --service-account="projects/${project}/serviceAccounts/${build_sa}" \
     --default-buckets-behavior=regional-user-owned-bucket \
     --tag="${image_tag}"
 
