@@ -53,11 +53,6 @@ output "github_actions_service_account_email" {
   value       = google_service_account.github_actions.email
 }
 
-output "gdrive_uploader_service_account_email" {
-  description = "Email of the service account used to upload receipts from Google Drive to GCS"
-  value       = google_service_account.gdrive_uploader.email
-}
-
 output "github_actions_investigation_service_account_email" {
   description = "Email of the least-privilege service account for failure investigation and health checks"
   value       = google_service_account.github_actions_ci.email
