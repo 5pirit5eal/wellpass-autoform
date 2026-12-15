@@ -22,7 +22,7 @@ RUN CGO_ENABLED=0 go build -o /app/bin/job ./cmd/job
 # The digest pins the exact image the driver check above was verified against.
 # Dependabot ignores this image on purpose: bump the tag, the digest and the
 # playwright-go module together.
-FROM mcr.microsoft.com/playwright:v1.50.1-jammy@sha256:8845c40cdade98fd7a6cd32df75bfc234cd52b3278f9cd1f9fe8d6291e48ea03
+FROM mcr.microsoft.com/playwright:v1.66.0-jammy@sha256:41b22a30d6840075a1293dca2774c05b79d3fa3449459b3797c655e1c72f8904
 
 WORKDIR /app
 
