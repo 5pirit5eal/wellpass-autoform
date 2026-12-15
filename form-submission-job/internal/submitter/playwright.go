@@ -580,13 +580,77 @@ func (s *PlaywrightSubmitter) Submit(ctx context.Context, batch SubmissionBatch)
 		return failWithScreenshot("submit_click", fmt.Errorf("failed to click submit button: %w", err))
 	}
 
-	// Wait for thank you / confirmation page
-	time.Sleep(3000 * time.Millisecond)
+	// Typeform answers a refused submit by jumping back to the unanswered
+	// question and showing a validation banner, so a click is not evidence of a
+	// submission. Wait for the ending screen and fail otherwise: reporting
+	// success here used to archive receipts that were never submitted.
+	if err := pollSubmitConfirmation(submitConfirmationTimeout, submitConfirmationPollInterval, func() (bool, string) {
+		return submitConfirmationState(page)
+	}); err != nil {
+		return failWithScreenshot("submit_confirmation", fmt.Errorf("form submission was not confirmed: %w", err))
+	}
 	takeScreenshot("05_post_submit_confirmation")
 
 	result.Success = true
 	log.Printf("[%s] Form successfully submitted!", batch.BatchID)
 	return result, nil
+}
+
+// submitConfirmationTimeout bounds how long Typeform gets to render the ending
+// screen after the submit button is clicked.
+const submitConfirmationTimeout = 25 * time.Second
+
+// submitConfirmationPollInterval is the pause between confirmation probes.
+const submitConfirmationPollInterval = 500 * time.Millisecond
+
+// pollSubmitConfirmation calls probe until it reports a confirmed submission, a
+// rejection, or the timeout expires. A rejection fails immediately instead of
+// retrying the click, because a click whose outcome is unknown may already have
+// created a response and a second one would duplicate it.
+func pollSubmitConfirmation(timeout, interval time.Duration, probe func() (bool, string)) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		confirmed, rejection := probe()
+		if confirmed {
+			return nil
+		}
+		if rejection != "" {
+			return fmt.Errorf("submit rejected by Typeform: %s", rejection)
+		}
+		if !time.Now().Before(deadline) {
+			return fmt.Errorf("no confirmation screen appeared within %s", timeout)
+		}
+		time.Sleep(interval)
+	}
+}
+
+// submitConfirmationState reports whether the ending screen is shown, or why
+// Typeform refused the submit.
+func submitConfirmationState(page playwright.Page) (bool, string) {
+	if rejected, reason := visibleValidationError(page); rejected {
+		return false, reason
+	}
+
+	// Typeform replaces the question stack with the ending screen on success.
+	if blocks, err := page.Locator("[data-qa-block='true']").Count(); err == nil && blocks == 0 {
+		return true, ""
+	}
+	return false, ""
+}
+
+// visibleValidationError returns the text of a Typeform validation banner, if one
+// is displayed.
+func visibleValidationError(page playwright.Page) (bool, string) {
+	banner := page.Locator("[role='alert']:visible, .typeform-error-message:visible, [data-qa*='validation']:visible").First()
+	count, err := banner.Count()
+	if err != nil || count == 0 {
+		return false, ""
+	}
+	text, err := banner.TextContent()
+	if err != nil {
+		return true, "validation error shown"
+	}
+	return true, strings.Join(strings.Fields(text), " ")
 }
 
 func extractSearchTerm(poolLabel string) string {
