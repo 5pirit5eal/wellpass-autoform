@@ -346,32 +346,13 @@ resource "google_project_iam_member" "github_actions_vertex_user" {
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
-# 4. Google Drive to GCS Uploader Service Account
+# 4. Google Drive to GCS Uploader Service Account (retired)
 # ---------------------------------------------------------------------------------------------------------------------
-resource "google_service_account" "gdrive_uploader" {
-  account_id   = "gdrive-uploader-sa"
-  display_name = "Google Drive Receipts Uploader Service Account"
-  description  = "Service account used to upload receipts from Google Drive to the unprocessed Cloud Storage source bucket"
-
-  depends_on = [google_project_service.apis]
-}
-
-# Grant object create only on the unprocessed (source) receipts bucket.
-# The uploader never reads, lists, or deletes objects, so storage.admin was over-granted.
-resource "google_storage_bucket_iam_member" "gdrive_uploader_creator" {
-  bucket = google_storage_bucket.unprocessed_receipts.name
-  role   = "roles/storage.objectCreator"
-  member = "serviceAccount:${google_service_account.gdrive_uploader.email}"
-}
-
-# Keyless Apps Script uploads authenticate as the trigger owner, so grant that person the same access.
-# Leave apps_script_user_email unset to keep using the service account key.
-resource "google_storage_bucket_iam_member" "apps_script_user_creator" {
-  count  = var.apps_script_user_email == "" ? 0 : 1
-  bucket = google_storage_bucket.unprocessed_receipts.name
-  role   = "roles/storage.objectCreator"
-  member = "user:${var.apps_script_user_email}"
-}
+# The Apps Script uploader now authenticates as the user who owns the trigger via
+# ScriptApp.getOAuthToken(), so it needs no service account and no key. The account,
+# its bucket binding, and the GDRIVE_UPLOADER_SERVICE_ACCOUNT repository variable were
+# removed. The trigger owner already holds storage.objects.create through project
+# ownership, so no explicit user binding is required.
 
 # ---------------------------------------------------------------------------------------------------------------------
 # 5. Form Submission Cloud Run Job Runtime Service Account

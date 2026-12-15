@@ -11,8 +11,12 @@ This directory provides the Terraform infrastructure as code (IaC) required for 
   - `receipts-function-sa`: Runtime service account for the Cloud Run function with permissions for Vertex AI Gemini, GCS, Cloud Logging, BigQuery, and Eventarc.
   - `form-submission-job-sa`: Runtime service account for the Cloud Run batch submission job with permissions across `processed`, `submitted`, and `failed` buckets.
   - `scheduler-job-invoker-sa`: Invoker service account used by Cloud Scheduler to trigger the Cloud Run submission job.
-  - `gdrive-uploader-sa`: Service account for Google Drive automation scripts to upload incoming receipts to `unprocessed_receipts`.
   - `github-actions-sa`: Deployment service account used in CI/CD pipelines.
+  - `github-actions-ci-sa`: Least-privilege account for the failure investigation and submission health workflows.
+  - `cloud-build-sa`: User-specified build account for `gcloud builds submit` and Gen2 function builds.
+  - Google Drive uploads run as the Apps Script trigger owner; no service account and no key are involved.
+- **Cloud Audit Logs**:
+  - Cloud Storage `DATA_READ` and `DATA_WRITE` enabled, so object writes leave a principal trail.
 - **Workload Identity Federation (WIF)**:
   - Keyless authentication from GitHub Actions workflows to Google Cloud via OIDC.
 - **BigQuery Analytics**:
@@ -29,7 +33,7 @@ This directory provides the Terraform infrastructure as code (IaC) required for 
 ```
 [ Google Drive / Scanner ]
            |
-           v (gdrive-uploader-sa)
+           v (Apps Script, as trigger owner)
 +------------------------------------------------+
 | 1. Unprocessed Bucket (STANDARD)               |
 +------------------------------------------------+
@@ -89,7 +93,8 @@ This directory provides the Terraform infrastructure as code (IaC) required for 
 | `receipts-function-sa` | `roles/aiplatform.user`<br>`roles/storage.objectAdmin`<br>`roles/logging.logWriter`<br>`roles/bigquery.dataEditor`<br>`roles/bigquery.jobUser`<br>`roles/eventarc.eventReceiver`<br>`roles/run.invoker` | Cloud Run Function runtime execution & BigQuery analytics ingestion |
 | `form-submission-job-sa` | `roles/storage.objectAdmin`<br>`roles/logging.logWriter`<br>`roles/bigquery.dataEditor`<br>`roles/bigquery.jobUser` | Cloud Run Job batch submission execution & BigQuery status updates |
 | `scheduler-job-invoker-sa` | `roles/run.invoker` | Cloud Scheduler trigger invocation |
-| `gdrive-uploader-sa` | `roles/storage.objectCreator` (on `unprocessed` bucket) | Google Drive sync script upload |
+| `github-actions-ci-sa` | `roles/storage.objectViewer` (on `failed`, `processed`, `submitted` buckets)<br>`roles/logging.viewer`<br>`roles/run.viewer`<br>`roles/aiplatform.user` | Read-only failure investigation and submission health checks |
+| `cloud-build-sa` | `roles/cloudbuild.builds.builder`<br>`roles/artifactregistry.writer`<br>`roles/logging.logWriter`<br>`roles/storage.objectAdmin` | Container images and Gen2 function builds |
 | `github-actions-sa` | `roles/cloudfunctions.developer`<br>`roles/run.developer`<br>`roles/cloudbuild.builds.editor`<br>`roles/cloudscheduler.admin`<br>`roles/logging.viewer`<br>`roles/artifactregistry.writer`<br>`roles/storage.admin`<br>`roles/eventarc.admin`<br>`roles/iam.serviceAccountUser` | GitHub Actions CI/CD deployment |
 
 ### 3. Unified BigQuery Analytics

@@ -81,12 +81,6 @@ variable "enable_apis" {
   default     = true
 }
 
-variable "apps_script_user_email" {
-  description = "Google account owning the Apps Script trigger, granted object create on the source bucket for keyless uploads. Leave empty to keep using the service account key."
-  type        = string
-  default     = ""
-}
-
 # ---------------------------------------------------------------------------------------------------------------------
 # Wellpass Form Submission Configuration
 # ---------------------------------------------------------------------------------------------------------------------

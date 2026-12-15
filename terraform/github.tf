@@ -21,7 +21,6 @@ locals {
     BIGQUERY_DATASET                   = google_bigquery_dataset.receipts.dataset_id
     BIGQUERY_TABLE                     = google_bigquery_table.processing_results.table_id
     BIGQUERY_LOCATION                  = local.bq_location
-    GDRIVE_UPLOADER_SERVICE_ACCOUNT    = google_service_account.gdrive_uploader.email
     SUBMISSION_JOB_SERVICE_ACCOUNT     = google_service_account.form_submission_job.email
     FAILURE_DISPATCHER_SERVICE_ACCOUNT = google_service_account.failure_dispatcher.email
     JOB_FAILURES_PUBSUB_TOPIC          = google_pubsub_topic.job_failures.name
