@@ -108,6 +108,112 @@ resource "google_service_account" "github_actions" {
   depends_on = [google_project_service.apis]
 }
 
+# ---------------------------------------------------------------------------------------------------------------------
+# 3b. Read-only CI Investigation Service Account
+# ---------------------------------------------------------------------------------------------------------------------
+# Used by the failure-investigation and submission-health workflows. Kept separate from
+# github-actions-sa so an autonomous investigation agent cannot reach deploy permissions
+# (terraform apply, IAM administration, Secret Manager).
+resource "google_service_account" "github_actions_ci" {
+  account_id   = "github-actions-ci-sa"
+  display_name = "GitHub Actions CI Investigation Service Account"
+  description  = "Least-privilege service account for the self-healing failure investigation and submission health workflows"
+
+  depends_on = [google_project_service.apis]
+}
+
+# Allow the same repository to impersonate the investigation SA via WIF
+resource "google_service_account_iam_member" "github_actions_ci_wif_binding" {
+  service_account_id = google_service_account.github_actions_ci.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github_pool.name}/attribute.repository/${var.github_owner}/${var.github_repository}"
+}
+
+# Failure evidence and archives: gcloud storage objects list/describe and screenshot download
+resource "google_storage_bucket_iam_member" "github_actions_ci_failed_viewer" {
+  bucket = google_storage_bucket.failed_receipts.name
+  role   = "roles/storage.objectViewer"
+  member = "serviceAccount:${google_service_account.github_actions_ci.email}"
+}
+
+resource "google_storage_bucket_iam_member" "github_actions_ci_processed_viewer" {
+  bucket = google_storage_bucket.processed_receipts.name
+  role   = "roles/storage.objectViewer"
+  member = "serviceAccount:${google_service_account.github_actions_ci.email}"
+}
+
+resource "google_storage_bucket_iam_member" "github_actions_ci_submitted_viewer" {
+  bucket = google_storage_bucket.submitted_receipts.name
+  role   = "roles/storage.objectViewer"
+  member = "serviceAccount:${google_service_account.github_actions_ci.email}"
+}
+
+# gcloud logging read
+resource "google_project_iam_member" "github_actions_ci_logging_viewer" {
+  project = var.project_id
+  role    = "roles/logging.viewer"
+  member  = "serviceAccount:${google_service_account.github_actions_ci.email}"
+}
+
+# gcloud run jobs executions list (submission health check)
+resource "google_project_iam_member" "github_actions_ci_run_viewer" {
+  project = var.project_id
+  role    = "roles/run.viewer"
+  member  = "serviceAccount:${google_service_account.github_actions_ci.email}"
+}
+
+# The OpenCode investigation agent runs Gemini through Vertex AI
+resource "google_project_iam_member" "github_actions_ci_vertex_user" {
+  project = var.project_id
+  role    = "roles/aiplatform.user"
+  member  = "serviceAccount:${google_service_account.github_actions_ci.email}"
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 3c. Cloud Build Service Account
+# ---------------------------------------------------------------------------------------------------------------------
+# Dedicated build identity, so builds stop running as the default compute service account
+# ({project_number}-compute@developer.gserviceaccount.com), which carries project Editor.
+resource "google_service_account" "cloud_build" {
+  account_id   = "cloud-build-sa"
+  display_name = "Cloud Build Service Account"
+  description  = "User-specified build service account for gcloud builds submit and Gen2 function builds"
+
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_project_iam_member" "cloud_build_builder" {
+  project = var.project_id
+  role    = "roles/cloudbuild.builds.builder"
+  member  = "serviceAccount:${google_service_account.cloud_build.email}"
+}
+
+resource "google_project_iam_member" "cloud_build_artifact_writer" {
+  project = var.project_id
+  role    = "roles/artifactregistry.writer"
+  member  = "serviceAccount:${google_service_account.cloud_build.email}"
+}
+
+resource "google_project_iam_member" "cloud_build_log_writer" {
+  project = var.project_id
+  role    = "roles/logging.logWriter"
+  member  = "serviceAccount:${google_service_account.cloud_build.email}"
+}
+
+# Builds read sources from and write to the regional user-owned Cloud Build bucket
+resource "google_project_iam_member" "cloud_build_storage_admin" {
+  project = var.project_id
+  role    = "roles/storage.objectAdmin"
+  member  = "serviceAccount:${google_service_account.cloud_build.email}"
+}
+
+# Allow the deploying CI identity to use this build service account
+resource "google_service_account_iam_member" "github_actions_act_as_cloud_build_sa" {
+  service_account_id = google_service_account.cloud_build.name
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${google_service_account.github_actions.email}"
+}
+
 # Allow GitHub Actions repository to impersonate github-actions-sa via WIF
 resource "google_service_account_iam_member" "github_actions_wif_binding" {
   service_account_id = google_service_account.github_actions.name
@@ -250,11 +356,21 @@ resource "google_service_account" "gdrive_uploader" {
   depends_on = [google_project_service.apis]
 }
 
-# Grant storage admin role on the unprocessed (source) receipts bucket
+# Grant object create only on the unprocessed (source) receipts bucket.
+# The uploader never reads, lists, or deletes objects, so storage.admin was over-granted.
 resource "google_storage_bucket_iam_member" "gdrive_uploader_creator" {
   bucket = google_storage_bucket.unprocessed_receipts.name
-  role   = "roles/storage.admin"
+  role   = "roles/storage.objectCreator"
   member = "serviceAccount:${google_service_account.gdrive_uploader.email}"
+}
+
+# Keyless Apps Script uploads authenticate as the trigger owner, so grant that person the same access.
+# Leave apps_script_user_email unset to keep using the service account key.
+resource "google_storage_bucket_iam_member" "apps_script_user_creator" {
+  count  = var.apps_script_user_email == "" ? 0 : 1
+  bucket = google_storage_bucket.unprocessed_receipts.name
+  role   = "roles/storage.objectCreator"
+  member = "user:${var.apps_script_user_email}"
 }
 
 # ---------------------------------------------------------------------------------------------------------------------

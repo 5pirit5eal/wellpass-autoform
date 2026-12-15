@@ -58,6 +58,16 @@ output "gdrive_uploader_service_account_email" {
   value       = google_service_account.gdrive_uploader.email
 }
 
+output "github_actions_investigation_service_account_email" {
+  description = "Email of the least-privilege service account for failure investigation and health checks"
+  value       = google_service_account.github_actions_ci.email
+}
+
+output "cloud_build_service_account_email" {
+  description = "Email of the user-specified Cloud Build service account used for image and function builds"
+  value       = google_service_account.cloud_build.email
+}
+
 output "workload_identity_provider" {
   description = "Full identifier of the Workload Identity Provider for GitHub Actions"
   value       = "${google_iam_workload_identity_pool.github_pool.name}/providers/${google_iam_workload_identity_pool_provider.github_provider.workload_identity_pool_provider_id}"

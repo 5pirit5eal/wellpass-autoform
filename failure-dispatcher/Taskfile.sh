@@ -56,6 +56,7 @@ deploy() {
     local topic="${PUBSUB_TOPIC:-cloud-run-job-failures}"
     local runtime="${RUNTIME:-go127}"
     local service_account="${FAILURE_DISPATCHER_SERVICE_ACCOUNT:-job-failure-dispatcher-sa@${project}.iam.gserviceaccount.com}"
+    local build_sa="${BUILD_SERVICE_ACCOUNT:-cloud-build-sa@${project}.iam.gserviceaccount.com}"
     local owner="${GITHUB_OWNER:-5pirit5eal}"
     local repo="${GITHUB_REPOSITORY:-wellpass-autoform}"
     repo="${repo##*/}"
@@ -71,6 +72,7 @@ deploy() {
         --entry-point DispatchFailure \
         --trigger-topic "${topic}" \
         --service-account "${service_account}" \
+        --build-service-account "projects/${project}/serviceAccounts/${build_sa}" \
         --set-env-vars "PROJECT_ID=${project},GITHUB_OWNER=${owner},GITHUB_REPOSITORY=${repo},ACTION_DISPATCH_SECRET_ID=${secret_id},GITHUB_EVENT_TYPE=cloud-run-job-failure" \
         --memory 256MB \
         --timeout 60s

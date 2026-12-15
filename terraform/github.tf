@@ -10,6 +10,8 @@ locals {
     GOOGLE_GENAI_USE_VERTEXAI          = "true"
     GCP_WORKLOAD_IDENTITY_PROVIDER     = "${google_iam_workload_identity_pool.github_pool.name}/providers/${google_iam_workload_identity_pool_provider.github_provider.workload_identity_pool_provider_id}"
     GCP_SERVICE_ACCOUNT                = google_service_account.github_actions.email
+    GCP_INVESTIGATION_SERVICE_ACCOUNT  = google_service_account.github_actions_ci.email
+    BUILD_SERVICE_ACCOUNT              = google_service_account.cloud_build.email
     RECEIPTS_SOURCE_BUCKET             = google_storage_bucket.unprocessed_receipts.name
     RECEIPTS_TARGET_BUCKET             = google_storage_bucket.processed_receipts.name
     RECEIPTS_SUBMITTED_BUCKET          = google_storage_bucket.submitted_receipts.name
