@@ -26,7 +26,7 @@ EGYM Wellpass allows members to submit out-of-pocket receipts from participating
                                                   v (CloudEvent: object.v1.finalized)
 +-----------------------------------------------------------------------------------------+
 |                               2. EXTRACTION & STAGING                                   |
-|  receipts-function (Go 1.26 + Gemini 3.5 Flash Lite)                                    |
+|  receipts-function (Go 1.27 + Gemini 3.5 Flash Lite)                                    |
 |  - Extracts date, price, location, receipt ID via structured JSON schema                |
 |  - Validates duplicate avoidance & records outcome in BigQuery                          |
 +-----------------------------------------------------------------------------------------+
@@ -39,7 +39,7 @@ EGYM Wellpass allows members to submit out-of-pocket receipts from participating
            v (Monthly Trigger: 2nd of each month via Cloud Scheduler)
 +-----------------------------------------------------------------------------------------+
 |                               3. BATCH SUBMISSION                                       |
-|  form-submission-job (Go 1.26 + Playwright)                                             |
+|  form-submission-job (Go 1.27 + Playwright)                                             |
 |  - Discovers receipts within eligible 3-month window                                    |
 |  - Resolves facility names via 423-pool fuzzy token matcher                             |
 |  - Automates Typeform form entry, file upload, & banking details                         |

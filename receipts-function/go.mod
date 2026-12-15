@@ -1,6 +1,6 @@
 module github.com/wellpass-autoform/receipts-function
 
-go 1.26.3
+go 1.27.5
 
 require (
 	cloud.google.com/go v0.123.0

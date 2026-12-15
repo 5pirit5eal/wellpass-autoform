@@ -1,6 +1,6 @@
 # Receipts Processing Cloud Run Function
 
-A Google Cloud Run Function (implemented in Go 1.26) triggered automatically when swimming pool tickets or receipts (PDF or TXT) are uploaded to a Cloud Storage bucket. The function processes them with **Gemini 3.5 Flash Lite** (`gemini-3.5-flash-lite`).
+A Google Cloud Run Function (implemented in Go 1.27) triggered automatically when swimming pool tickets or receipts (PDF or TXT) are uploaded to a Cloud Storage bucket. The function processes them with **Gemini 3.5 Flash Lite** (`gemini-3.5-flash-lite`).
 
 The function extracts structured receipt metadata, verifies there are no duplicate/conflicting objects in the target Cloud Storage bucket, and attaches the structured data as object metadata during upload. If conflicts or parsing failures occur, the receipt is stored in the failed processing bucket with detailed diagnostics.
 
@@ -51,7 +51,7 @@ receipts-function/
 ├── Taskfile.sh               # Automation script for local dev, test, and gcloud deployment
 ├── function.go               # Cloud Run Function CloudEvent entrypoint (ProcessReceipt)
 ├── function_test.go          # CloudEvent entrypoint tests
-├── go.mod                    # Go module (1.26.3)
+├── go.mod                    # Go module (1.27.5)
 ├── go.sum
 ├── cmd/
 │   └── server/
@@ -150,7 +150,7 @@ Equivalent direct `gcloud` command:
 ```bash
 gcloud functions deploy process-receipt \
   --gen2 \
-  --runtime go126 \
+  --runtime go127 \
   --region europe-west3 \
   --project $PROJECT_ID \
   --source . \
