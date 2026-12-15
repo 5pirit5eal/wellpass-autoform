@@ -163,6 +163,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BRANCH_NAME: ${{ steps.branch.outputs.branch_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           JOB_NAME: ${{ github.event.client_payload.job_name || inputs.job_name || 'form-submission-job' }}
           INCIDENT_ID: ${{ github.event.client_payload.incident_id || inputs.incident_id || 'manual' }}
           SUMMARY: ${{ github.event.client_payload.summary || inputs.failure_summary || 'Job execution failure detected' }}
@@ -213,4 +214,43 @@ jobs:
             gh pr edit "$EXISTING_PR" --add-reviewer "5pirit5eal" || true
           else
             echo "No changes or commits were produced for branch ${BRANCH_NAME}."
+            echo "Recording the investigation gap as an issue so it cannot pass silently."
+
+            EXISTING_ISSUE=$(gh issue list --state open --limit 100 \
+              --json number,title \
+              --jq "[.[] | select(.title | contains(\"${INCIDENT_ID}\"))][0].number" 2>/dev/null || echo "")
+
+            if [ -z "${EXISTING_ISSUE}" ]; then
+              gh issue create \
+                --title "investigate(job): no fix produced for ${JOB_NAME} (${INCIDENT_ID})" \
+                --body "## Automated investigation produced no change
+
+          A Cloud Run Job failure alert was received, but the OpenCode investigation finished
+          without committing anything, so no pull request exists for this incident.
+
+          | Field | Value |
+          | --- | --- |
+          | Job | \`${JOB_NAME}\` |
+          | Incident | \`${INCIDENT_ID}\` |
+          | Trigger summary | ${SUMMARY} |
+          | Branch | \`${BRANCH_NAME}\` |
+          | Run | ${RUN_URL} |
+
+          ### Why this issue exists
+          The failsafe PR guard only opens a pull request when the investigation branch has
+          commits. Without this issue, that outcome left no trace anywhere: the run went
+          through without a PR, an issue, or a notification.
+
+          ### What to do
+          1. Open the run log above and check the OpenCode step output.
+          2. If the root cause is known, fix it manually or re-run this workflow via
+             \`workflow_dispatch\` with the same inputs.
+          3. Close this issue once the failure has a fix or a documented diagnosis."
+              echo "Opened an issue for the unproductive investigation."
+            else
+              echo "Issue #${EXISTING_ISSUE} already tracks this incident."
+            fi
+
+            # Surface the gap as a failed workflow run instead of a green one.
+            exit 1
           fi

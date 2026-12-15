@@ -83,7 +83,9 @@ EGYM Wellpass allows members to submit out-of-pocket receipts from participating
 The repository includes pre-configured GitHub Actions workflows and automated dependency maintenance:
 
 - **Validation Workflow (`.github/workflows/validate.yml`)**: Runs on pull requests and pushes to `main`. Executes `go vet`, `golangci-lint`, unit test suites with code coverage, and compiles binaries across both Go services.
-- **Deployment Workflow (`.github/workflows/deploy.yml`)**: Uses Workload Identity Federation (WIF) for keyless deployment to Google Cloud. Deploys `receipts-function` (Cloud Run Function) and `form-submission-job` (Cloud Run Job & Cloud Scheduler trigger) via `gcloud` using their respective `Taskfile.sh` scripts.
+- **Deployment Workflow (`.github/workflows/deploy.yml`)**: Uses Workload Identity Federation (WIF) for keyless deployment to Google Cloud. Deploys `receipts-function` (Cloud Run Function) and `form-submission-job` (Cloud Run Job & Cloud Scheduler trigger) via `gcloud` using their respective `Taskfile.sh` scripts. A failed deploy opens a GitHub issue, because a broken deploy produces no Cloud Monitoring alert on its own.
+- **Failure Investigation Workflow (`.github/workflows/failure-investigation.yml`)**: Triggered by `repository_dispatch` from the `failure-dispatcher` Cloud Run Function when the job failure alert fires. Runs OpenCode against GCS screenshots and Cloud Logging, then opens a fix PR. If the investigation produces no commit, it opens an issue instead of passing silently.
+- **Submission Health Check (`.github/workflows/submission-health.yml`)**: Runs on the 3rd of each month, one day after the scheduled submission. Flags the cases the failure alert cannot see — no execution at all this month, or a successful execution that archived nothing for the month.
 - **Dependabot (`.github/dependabot.yml`)**: Automated weekly dependency version updates for GitHub Actions, Go modules (`receipts-function` and `form-submission-job`), and Docker configurations.
 
 ---

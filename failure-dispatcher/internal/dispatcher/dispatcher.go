@@ -68,15 +68,15 @@ func (a *GCPSecretAccessor) GetSecret(ctx context.Context, projectID, secretID s
 // CloudMonitoringAlert represents the JSON payload Cloud Monitoring sends to Pub/Sub on alerts.
 type CloudMonitoringAlert struct {
 	Incident struct {
-		IncidentID    string `json:"incident_id"`
-		ResourceID    string `json:"resource_id"`
-		ResourceName  string `json:"resource_name"`
-		ResourceType  string `json:"resource_type"`
-		Resource      struct {
+		IncidentID   string `json:"incident_id"`
+		ResourceID   string `json:"resource_id"`
+		ResourceName string `json:"resource_name"`
+		ResourceType string `json:"resource_type"`
+		Resource     struct {
 			Type   string            `json:"type"`
 			Labels map[string]string `json:"labels"`
 		} `json:"resource"`
-		Metric        struct {
+		Metric struct {
 			Type   string            `json:"type"`
 			Labels map[string]string `json:"labels"`
 		} `json:"metric"`
@@ -99,6 +99,7 @@ type DispatchPayload struct {
 	ConditionName string `json:"condition_name,omitempty"`
 	ResourceName  string `json:"resource_name,omitempty"`
 	IncidentURL   string `json:"incident_url,omitempty"`
+	IncidentState string `json:"incident_state,omitempty"`
 	TriggeredAt   string `json:"triggered_at"`
 	RawDetails    string `json:"raw_details,omitempty"`
 }
@@ -107,6 +108,18 @@ type DispatchPayload struct {
 type RepositoryDispatchBody struct {
 	EventType     string          `json:"event_type"`
 	ClientPayload DispatchPayload `json:"client_payload"`
+}
+
+// IsActionable reports whether the payload describes a new failure worth investigating.
+// Cloud Monitoring sends filled-in incident states ("open", "closed") and manual or
+// custom payloads leave the field empty, which is treated as actionable.
+func (p DispatchPayload) IsActionable() bool {
+	switch strings.ToLower(strings.TrimSpace(p.IncidentState)) {
+	case "", "open":
+		return true
+	default:
+		return false
+	}
 }
 
 // Dispatcher handles processing alert payloads and triggering GitHub Actions.
@@ -159,6 +172,7 @@ func ParsePubSubData(data []byte) DispatchPayload {
 		payload.ConditionName = alert.Incident.ConditionName
 		payload.ResourceName = alert.Incident.ResourceName
 		payload.IncidentURL = alert.Incident.URL
+		payload.IncidentState = alert.Incident.State
 		if alert.Incident.Resource.Labels != nil && alert.Incident.Resource.Labels["job_name"] != "" {
 			payload.JobName = alert.Incident.Resource.Labels["job_name"]
 		} else if strings.Contains(alert.Incident.ResourceName, "job_name=") {
@@ -189,6 +203,9 @@ func ParsePubSubData(data []byte) DispatchPayload {
 		if en, ok := rawMap["execution_name"].(string); ok && en != "" {
 			payload.ExecutionName = en
 		}
+		if st, ok := rawMap["incident_state"].(string); ok && st != "" {
+			payload.IncidentState = st
+		}
 		payload.RawDetails = string(data)
 		return payload
 	}
@@ -199,6 +216,14 @@ func ParsePubSubData(data []byte) DispatchPayload {
 
 // Dispatch sends a repository_dispatch event to GitHub.
 func (d *Dispatcher) Dispatch(ctx context.Context, payload DispatchPayload) error {
+	// Cloud Monitoring publishes one notification when an incident opens and another
+	// when it resolves. Only the "open" notification describes a new failure; acting on
+	// the resolved one duplicated every investigation and produced two PRs per incident.
+	if !payload.IsActionable() {
+		log.Printf("Skipping repository_dispatch: incident %q is %q, only open incidents are actionable", payload.IncidentID, payload.IncidentState)
+		return nil
+	}
+
 	token := d.cfg.GitHubToken
 	if token == "" && d.secrets != nil && d.cfg.ProjectID != "" {
 		sec, err := d.secrets.GetSecret(ctx, d.cfg.ProjectID, d.cfg.SecretID)
