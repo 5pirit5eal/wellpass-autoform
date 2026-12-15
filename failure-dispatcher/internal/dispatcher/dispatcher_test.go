@@ -58,6 +58,91 @@ func TestParsePubSubData_CloudMonitoringAlert(t *testing.T) {
 	if payload.IncidentURL != "https://console.cloud.google.com/monitoring/alerting/incidents/0.abcdef123" {
 		t.Errorf("unexpected incident URL: %q", payload.IncidentURL)
 	}
+	if payload.IncidentState != "open" {
+		t.Errorf("expected incident_state 'open', got %q", payload.IncidentState)
+	}
+	if !payload.IsActionable() {
+		t.Error("expected an open incident to be actionable")
+	}
+}
+
+func TestParsePubSubData_IncidentClosedIsNotActionable(t *testing.T) {
+	// Cloud Monitoring publishes a second notification, with state "closed", when the
+	// incident resolves ~30s after it opens. Acting on it duplicated every investigation.
+	alertJSON := `{
+		"incident": {
+			"incident_id": "0.ofqdk3otebux",
+			"resource_name": "receipt-processing-egym Cloud Run Job labels {project_id=receipt-processing-egym, job_name=form-submission-job}",
+			"resource": {"type": "cloud_run_job", "labels": {"job_name": "form-submission-job"}},
+			"condition_name": "Cloud Run Job Failed Execution Count > 0",
+			"summary": "Cloud Run Job form-submission-job has failed executions",
+			"state": "closed"
+		},
+		"version": "1.2"
+	}`
+
+	payload := ParsePubSubData([]byte(alertJSON))
+
+	if payload.IncidentState != "closed" {
+		t.Errorf("expected incident_state 'closed', got %q", payload.IncidentState)
+	}
+	if payload.IsActionable() {
+		t.Error("expected a closed incident to be skipped")
+	}
+}
+
+func TestDispatchPayload_IsActionable(t *testing.T) {
+	tests := []struct {
+		state string
+		want  bool
+	}{
+		{"", true},          // manual / custom payloads carry no state
+		{"open", true},      // new failure
+		{"OPEN", true},      // case-insensitive
+		{" open ", true},    // trimmed
+		{"closed", false},   // incident resolved
+		{"resolved", false}, // unexpected state: do not double-investigate
+	}
+
+	for _, tc := range tests {
+		payload := DispatchPayload{IncidentID: "inc-1", IncidentState: tc.state}
+		if got := payload.IsActionable(); got != tc.want {
+			t.Errorf("state %q: expected actionable=%v, got %v", tc.state, tc.want, got)
+		}
+	}
+}
+
+func TestDispatcher_Dispatch_ClosedIncidentDoesNotCallGitHub(t *testing.T) {
+	var requests int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	cfg := &Config{
+		ProjectID:   "my-proj",
+		GitHubOwner: "5pirit5eal",
+		GitHubRepo:  "wellpass-autoform",
+		EventType:   "cloud-run-job-failure",
+	}
+
+	secrets := &mockSecretAccessor{secret: "ghp_test_token_12345"}
+	d := NewDispatcher(cfg, secrets, server.Client())
+	d.httpClient.Transport = &rewriteTransport{targetURL: server.URL, original: http.DefaultTransport}
+
+	payload := DispatchPayload{
+		JobName:       "form-submission-job",
+		IncidentID:    "0.ofqdk3otebux",
+		IncidentState: "closed",
+	}
+
+	if err := d.Dispatch(context.Background(), payload); err != nil {
+		t.Fatalf("expected a skipped dispatch to return no error, got %v", err)
+	}
+	if requests != 0 {
+		t.Errorf("expected no GitHub request for a closed incident, got %d", requests)
+	}
 }
 
 func TestParsePubSubData_CloudMonitoringAlert_ResourceNameOnly(t *testing.T) {

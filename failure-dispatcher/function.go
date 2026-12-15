@@ -109,7 +109,12 @@ func DispatchFailure(ctx context.Context, e cloudevents.Event) error {
 	}
 
 	payload := dispatcher.ParsePubSubData(pubsubData.Message.Data)
-	log.Printf("Parsed failure event for job: %s (Incident: %s)", payload.JobName, payload.IncidentID)
+	log.Printf("Parsed failure event for job: %s (Incident: %s, State: %q)", payload.JobName, payload.IncidentID, payload.IncidentState)
+
+	if !payload.IsActionable() {
+		log.Printf("Ignoring notification for incident %s: state %q is not actionable (only new failures are investigated).", payload.IncidentID, payload.IncidentState)
+		return nil
+	}
 
 	if err := dispatchOp.Dispatch(ctx, payload); err != nil {
 		log.Printf("Error dispatching failure to GitHub: %v", err)
