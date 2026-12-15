@@ -48,7 +48,7 @@ form-submission-job/
 ├── Dockerfile                # Multi-stage Playwright Go runtime container image
 ├── Taskfile.sh               # Automation script for local dev, test, and gcloud deployment
 ├── deploy.sh                 # Deployment script for Cloud Run Job & Cloud Scheduler
-├── go.mod                    # Go module (1.26.3)
+├── go.mod                    # Go module (1.27.5)
 ├── go.sum
 ├── cmd/
 │   └── job/

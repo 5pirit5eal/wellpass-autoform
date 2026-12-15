@@ -114,7 +114,7 @@ deploy() {
   local target_bucket="${TARGET_BUCKET:-${RECEIPTS_TARGET_BUCKET:?TARGET_BUCKET is required}}"
   local failed_bucket="${FAILED_BUCKET:-${RECEIPTS_FAILED_BUCKET:?FAILED_BUCKET is required}}"
   local gemini_model="${GEMINI_MODEL:-gemini-3.5-flash-lite}"
-  local runtime="${RUNTIME:-go126}"
+  local runtime="${RUNTIME:-go127}"
   local function_sa="${FUNCTION_SERVICE_ACCOUNT:-${RECEIPTS_FUNCTION_SERVICE_ACCOUNT:-receipts-function-sa@${project}.iam.gserviceaccount.com}}"
   local ar_repo="${ARTIFACT_REGISTRY_REPOSITORY:-golang}"
   local docker_repo_flag=()

@@ -54,7 +54,7 @@ deploy() {
     local project="${PROJECT_ID:-${GCP_PROJECT_ID:?PROJECT_ID is required}}"
     local region="${REGION:-${GCP_REGION:-europe-west3}}"
     local topic="${PUBSUB_TOPIC:-cloud-run-job-failures}"
-    local runtime="${RUNTIME:-go126}"
+    local runtime="${RUNTIME:-go127}"
     local service_account="${FAILURE_DISPATCHER_SERVICE_ACCOUNT:-job-failure-dispatcher-sa@${project}.iam.gserviceaccount.com}"
     local owner="${GITHUB_OWNER:-5pirit5eal}"
     local repo="${GITHUB_REPOSITORY:-wellpass-autoform}"

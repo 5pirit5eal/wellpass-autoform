@@ -1,6 +1,6 @@
 module github.com/wellpass-autoform/form-submission-job
 
-go 1.26.3
+go 1.27.5
 
 require (
 	cloud.google.com/go/bigquery v1.86.4
