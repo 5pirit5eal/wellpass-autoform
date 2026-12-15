@@ -1,0 +1,147 @@
+name: Submission Health Check
+
+# Complements the Cloud Run Job failure alert, which only fires when an execution fails.
+# This check catches the two cases that alert cannot see:
+#   * the monthly execution never ran at all (scheduler or deploy problem);
+#   * the execution "worked" but nothing was archived for the month.
+# Runs one day after the schedule (2nd, 08:00 Europe/Berlin).
+
+on:
+  schedule:
+    - cron: "0 10 3 * *"
+  workflow_dispatch:
+    inputs:
+      month:
+        description: "Submission month to verify (YYYY-MM, defaults to the previous month)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write
+  issues: write
+
+concurrency:
+  group: submission-health
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify the monthly form submission
+    runs-on: ubuntu-latest
+
+    env:
+      PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION }}
+      JOB_NAME: form-submission-job
+      SUBMITTED_BUCKET: ${{ vars.RECEIPTS_SUBMITTED_BUCKET }}
+      REQUESTED_MONTH: ${{ inputs.month }}
+
+    steps:
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v3
+
+      - name: Check the month succeeded and produced an archive
+        id: check
+        run: |
+          set -uo pipefail
+
+          TARGET_MONTH="${REQUESTED_MONTH:-$(date -u -d "$(date -u +%Y-%m-01) -1 month" +%Y-%m)}"
+          WINDOW_START="$(date -u +%Y-%m-01T00:00:00Z)"
+          echo "target_month=${TARGET_MONTH}" >> "$GITHUB_OUTPUT"
+          echo "Checking job ${JOB_NAME} (${PROJECT_ID}/${REGION}) for ${TARGET_MONTH}."
+
+          EXECUTIONS=$(gcloud run jobs executions list \
+            --job="${JOB_NAME}" --region="${REGION}" --project="${PROJECT_ID}" \
+            --limit=30 --format=json)
+          echo "Executions since ${WINDOW_START}:"
+          echo "${EXECUTIONS}" | jq -r '.[] | "  \(.metadata.name) start=\(.status.startTime // "?") ok=\(.status.succeededCount // "0") failed=\(.status.failedCount // "0")"'
+
+          SUCCEEDED=$(echo "${EXECUTIONS}" | jq --arg since "${WINDOW_START}" \
+            '[.[] | select((.status.startTime // "") >= $since) | select(((.status.succeededCount // "0") | tonumber) >= 1)] | length')
+          FAILED=$(echo "${EXECUTIONS}" | jq --arg since "${WINDOW_START}" \
+            '[.[] | select((.status.startTime // "") >= $since) | select(((.status.failedCount // "0") | tonumber) >= 1)] | length')
+          SUCCEEDED=${SUCCEEDED:-0}
+          FAILED=${FAILED:-0}
+          echo "succeeded=${SUCCEEDED} failed=${FAILED}"
+
+          ARCHIVED=-1
+          if [ -n "${SUBMITTED_BUCKET:-}" ]; then
+            ARCHIVED=$(gcloud storage ls "gs://${SUBMITTED_BUCKET}/${TARGET_MONTH}/" 2>/dev/null | wc -l | tr -d ' ')
+            echo "archived objects under gs://${SUBMITTED_BUCKET}/${TARGET_MONTH}/: ${ARCHIVED}"
+          else
+            echo "RECEIPTS_SUBMITTED_BUCKET is not configured; skipping the archive check."
+          fi
+
+          echo "succeeded_count=${SUCCEEDED}" >> "$GITHUB_OUTPUT"
+          echo "failed_count=${FAILED}" >> "$GITHUB_OUTPUT"
+          echo "archived_count=${ARCHIVED}" >> "$GITHUB_OUTPUT"
+
+          if [ "${SUCCEEDED}" -gt 0 ] && [ "${ARCHIVED}" -ne 0 ]; then
+            echo "healthy=true" >> "$GITHUB_OUTPUT"
+            if [ "${ARCHIVED}" -gt 0 ]; then
+              echo "reason=The job completed successfully this month and archived receipts for ${TARGET_MONTH}." >> "$GITHUB_OUTPUT"
+            else
+              echo "reason=The job completed successfully this month; the archive check was skipped (bucket not configured)." >> "$GITHUB_OUTPUT"
+            fi
+          elif [ "${SUCCEEDED}" -gt 0 ]; then
+            echo "healthy=false" >> "$GITHUB_OUTPUT"
+            echo "reason=The job succeeded this month but nothing was archived under ${TARGET_MONTH}/, so no receipt was submitted." >> "$GITHUB_OUTPUT"
+          else
+            echo "healthy=false" >> "$GITHUB_OUTPUT"
+            echo "reason=No successful execution of ${JOB_NAME} since ${WINDOW_START} (${FAILED} failed execution(s))." >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Record the outcome as an issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_MONTH: ${{ steps.check.outputs.target_month }}
+          HEALTHY: ${{ steps.check.outputs.healthy }}
+          REASON: ${{ steps.check.outputs.reason }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -uo pipefail
+          EXISTING=$(gh issue list --state open --limit 100 \
+            --json number,title \
+            --jq "[.[] | select(.title | contains(\"${TARGET_MONTH}\"))][0].number" 2>/dev/null || echo "")
+
+          if [ "${HEALTHY}" = "true" ]; then
+            echo "${REASON}"
+            if [ -n "${EXISTING}" ]; then
+              gh issue close "${EXISTING}" --comment "Resolved: ${REASON}"
+            fi
+            exit 0
+          fi
+
+          echo "${REASON}"
+          if [ -n "${EXISTING}" ]; then
+            gh issue comment "${EXISTING}" --body "Still failing: ${REASON}"
+            exit 1
+          fi
+
+          gh issue create \
+            --title "submission: no successful Wellpass submission for ${TARGET_MONTH}" \
+            --body "## Monthly submission health check failed
+
+          | Field | Value |
+          | --- | --- |
+          | Submission month | \`${TARGET_MONTH}\` |
+          | Result | ${REASON} |
+          | Run | ${RUN_URL} |
+
+          ### What to check
+          1. **Did the job run?** \`gcloud run jobs executions list --job=form-submission-job --region=europe-west3\`
+          2. **Did it fail?** The Cloud Run Job alert policy should have dispatched an
+             investigation already; if not, check the failure dispatcher function logs.
+          3. **Did the receipts get staged?** \`gcloud storage ls gs://<project>-receipts-processed/\`
+          4. **Was the submission late?** Wellpass accepts tickets until the 3rd of the
+             following month, so a missed month cannot always be recovered by re-running."
+
+          exit 1

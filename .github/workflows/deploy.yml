@@ -243,3 +243,61 @@ jobs:
           ACTION_DISPATCH_SECRET_ID: ${{ vars.ACTION_DISPATCH_SECRET_ID }}
         run: |
           ./Taskfile.sh deploy
+
+  report-deploy-failure:
+    name: Report Deploy Failure
+    needs: [deploy-infra, deploy-receipts-function, deploy-form-submission-job, deploy-failure-dispatcher]
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+
+    steps:
+      - name: Open an issue for the failed deployment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT_MSG: ${{ github.event.head_commit.message || 'manual workflow_dispatch' }}
+        run: |
+          set -euo pipefail
+          SHORT_SHA="$(printf '%s' "${SHA}" | cut -c1-7)"
+          COMMIT_SUBJECT="${COMMIT_MSG%%$'\n'*}"
+          EXISTING=$(gh issue list --state open --limit 100 \
+            --json number,title \
+            --jq "[.[] | select(.title | contains(\"${SHORT_SHA}\"))][0].number" 2>/dev/null || echo "")
+
+          if [ -n "${EXISTING}" ]; then
+            echo "Issue #${EXISTING} already tracks the failed deploy of ${SHORT_SHA}."
+            exit 0
+          fi
+
+          gh issue create \
+            --title "deploy: Deploy Services failed on ${BRANCH} (${SHORT_SHA})" \
+            --body "## Deployment failed
+
+          The \`Deploy Services\` workflow runs on pushes to \`main\` and on \`workflow_dispatch\`,
+          and a failure there means the Cloud Run Job keeps running the previous image. The
+          only Cloud Monitoring alert in this project watches
+          \`run.googleapis.com/job/completed_execution_count\`, so a broken deploy produced no
+          alert at all until the job next ran (the 2nd of the month).
+
+          | Field | Value |
+          | --- | --- |
+          | Branch | \`${BRANCH}\` |
+          | Commit | \`${SHA}\` |
+          | Commit message | ${COMMIT_SUBJECT} |
+          | Run | ${RUN_URL} |
+
+          ### What to do
+          1. Open the run above and find the job that failed
+             (\`deploy-infra\`, \`deploy-receipts-function\`, \`deploy-form-submission-job\`,
+             \`deploy-failure-dispatcher\`).
+          2. Fix the cause and re-run via \`workflow_dispatch\` with the matching \`service\` input.
+          3. Confirm the fix reached the job before the monthly schedule:
+             \`gcloud run jobs describe form-submission-job --region europe-west3\`."
+
+          echo "Opened an issue for the failed deployment."
