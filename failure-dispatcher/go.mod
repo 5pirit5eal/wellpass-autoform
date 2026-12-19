@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	cloud.google.com/go/secretmanager v1.24.0
-	github.com/GoogleCloudPlatform/functions-framework-go v1.9.2
+	github.com/GoogleCloudPlatform/functions-framework-go v1.9.3
 	github.com/cloudevents/sdk-go/v2 v2.16.2
 )
 
